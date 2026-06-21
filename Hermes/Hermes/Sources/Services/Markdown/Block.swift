@@ -5,6 +5,7 @@ import Foundation
 enum Block: Equatable, Sendable, Hashable {
     case heading(level: Int, inlines: [InlineSpan])
     case paragraph([InlineSpan])
+    case mathBlock(String)
     case codeBlock(language: String?, code: String, partial: Bool)
     case blockquote([Block])
     case list(ordered: Bool, items: [[Block]])
@@ -20,6 +21,8 @@ extension Block: Identifiable {
             "h\(level)-\(inlines.fingerprint)"
         case .paragraph(let inlines):
             "p-\(inlines.fingerprint)"
+        case .mathBlock(let source):
+            "m-\(source.count)-\(source.hashValue)"
         case .codeBlock(let lang, let code, let partial):
             "c-\(lang ?? "")-\(code.count)-\(partial ? 1 : 0)"
         case .blockquote(let children):

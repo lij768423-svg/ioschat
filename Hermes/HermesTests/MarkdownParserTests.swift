@@ -129,6 +129,41 @@ final class MarkdownParserTests: XCTestCase {
         if case .inlineCode(let s) = inlines[1] { XCTAssertEqual(s, "let") } else { XCTFail() }
     }
 
+    func test_inlineMathDollarDelimiter() {
+        let inlines = MarkdownParser.parseInlines("高斯积分 $e^{-x^2}$ 很重要")
+        XCTAssertTrue(inlines.contains(where: {
+            if case .math(let source) = $0 { return source == "e^{-x^2}" }
+            return false
+        }))
+    }
+
+    func test_displayMathBlock() {
+        let blocks = MarkdownParser.parse("$$\\int_{-\\infty}^{+\\infty} e^{-x^2} dx = \\sqrt{\\pi}$$")
+        XCTAssertEqual(blocks.count, 1)
+        if case .mathBlock(let source) = blocks[0] {
+            XCTAssertTrue(source.contains("\\int"))
+        } else {
+            XCTFail("expected display math block")
+        }
+    }
+
+    func test_bareEquationLineBecomesMathBlock() {
+        let source = "概率密度如下：\np(x) = 1/√(2π)^n · exp(-½ xᵀΣ⁻¹x)\n这在统计中常见。"
+        let blocks = MarkdownParser.parse(source)
+        XCTAssertEqual(blocks.count, 3)
+        if case .mathBlock(let formula) = blocks[1] {
+            XCTAssertTrue(formula.hasPrefix("p(x)"))
+        } else {
+            XCTFail("expected high-confidence bare equation to become math")
+        }
+    }
+
+    func test_proseWithEqualsIsNotBareMath() {
+        let blocks = MarkdownParser.parse("结论是 x = 1，这只是普通中文说明。")
+        XCTAssertEqual(blocks.count, 1)
+        if case .paragraph = blocks[0] {} else { XCTFail("Chinese prose must stay a paragraph") }
+    }
+
     func test_linkText() {
         let inlines = MarkdownParser.parseInlines("Click [here](https://example.com)")
         XCTAssertTrue(inlines.contains(where: {

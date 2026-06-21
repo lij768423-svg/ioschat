@@ -21,6 +21,9 @@ enum RequestBuilder {
         if config.autoWebSearch {
             parts.append("当前已开启自动联网：优先使用检索信息回答；引用处标注 [N]；不要编造来源。")
         }
+        if config.renderMarkdown || config.recognizeLatex {
+            parts.append("数学公式请使用标准 LaTeX：行内公式必须用 $...$ 包裹，独立公式必须用 $$...$$ 包裹；不要裸写带 ^ 或 _ 的公式。")
+        }
         appendSection("用户自定义规则", value: config.customSystemPrompt, to: &parts)
         appendSection("用户画像（仅用于更贴合地回答，不要主动复述）", value: config.userProfile, to: &parts)
         appendSection("长期记忆（必要时参考）", value: config.longTermMemory, to: &parts)

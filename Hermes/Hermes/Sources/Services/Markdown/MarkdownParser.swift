@@ -26,6 +26,37 @@ enum MarkdownParser {
                 i += 1
                 continue
             }
+            // Display math: $$ ... $$ or \[ ... \]. Delimiters may be on their
+            // own lines or wrap a complete expression on one line.
+            if let math = singleLineMath(line) {
+                blocks.append(.mathBlock(math))
+                i += 1
+                continue
+            }
+            // Some OpenAI-compatible models ignore the delimiter instruction and
+            // emit a complete equation on its own line (for example
+            // `p(x) = ... exp(-\\frac12 x^T A x)`). Recognize only high-confidence,
+            // CJK-free equation lines so prose containing prices or underscores is
+            // never accidentally converted to math.
+            if isLikelyBareMathLine(line) {
+                blocks.append(.mathBlock(line.trimmingCharacters(in: .whitespaces)))
+                i += 1
+                continue
+            }
+            let trimmedLine = line.trimmingCharacters(in: .whitespaces)
+            if trimmedLine == "$$" || trimmedLine == "\\[" {
+                let closing = trimmedLine == "$$" ? "$$" : "\\]"
+                var mathLines: [String] = []
+                i += 1
+                while i < lines.count,
+                      lines[i].trimmingCharacters(in: .whitespaces) != closing {
+                    mathLines.append(lines[i])
+                    i += 1
+                }
+                if i < lines.count { i += 1 }
+                blocks.append(.mathBlock(mathLines.joined(separator: "\n")))
+                continue
+            }
             // HR
             if isHR(line) {
                 blocks.append(.hr)
@@ -118,6 +149,9 @@ enum MarkdownParser {
                   !lines[i].trimmingCharacters(in: .whitespaces).isEmpty,
                   !isHR(lines[i]),
                   headingLevel(lines[i]) == nil,
+                  singleLineMath(lines[i]) == nil,
+                  !isLikelyBareMathLine(lines[i]),
+                  !["$$", "\\["].contains(lines[i].trimmingCharacters(in: .whitespaces)),
                   !lines[i].hasPrefix("```"),
                   !lines[i].hasPrefix(">"),
                   !isListItem(lines[i]) {
@@ -137,6 +171,43 @@ enum MarkdownParser {
         if t.allSatisfy({ $0 == "*" }) { return true }
         if t.allSatisfy({ $0 == "_" }) { return true }
         return false
+    }
+
+    private static func singleLineMath(_ line: String) -> String? {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        if t.count > 4, t.hasPrefix("$$"), t.hasSuffix("$$") {
+            return String(t.dropFirst(2).dropLast(2))
+        }
+        if t.count > 4, t.hasPrefix("\\["), t.hasSuffix("\\]") {
+            return String(t.dropFirst(2).dropLast(2))
+        }
+        return nil
+    }
+
+    private static func isLikelyBareMathLine(_ line: String) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty, t.count <= 600, !containsCJK(t) else { return false }
+
+        var score = 0
+        if t.contains("=") || t.contains("≈") { score += 2 }
+        if t.contains("∫") || t.contains("∑") || t.contains("∏") { score += 2 }
+        if t.contains("√") || t.contains("∂") || t.contains("∞") { score += 1 }
+        if t.contains("^{") || t.contains("_{") || t.contains("^-") { score += 1 }
+        if t.contains("\\frac") || t.contains("\\sqrt") || t.contains("\\int") { score += 2 }
+        if t.contains("exp(") || t.contains("erf(") || t.contains("Γ(") { score += 1 }
+        if t.contains("π") || t.contains("Σ") || t.contains("μ") || t.contains("β") { score += 1 }
+        return score >= 3
+    }
+
+    private static func containsCJK(_ value: String) -> Bool {
+        value.unicodeScalars.contains { scalar in
+            switch scalar.value {
+            case 0x3400...0x4DBF, 0x4E00...0x9FFF, 0xF900...0xFAFF:
+                true
+            default:
+                false
+            }
+        }
     }
 
     private static func headingLevel(_ line: String) -> Int? {
@@ -192,6 +263,21 @@ enum MarkdownParser {
                     i = text.index(after: close)
                     continue
                 }
+            }
+            // Inline math: $...$ or \(...\). Currency-like "$100" without a
+            // closing delimiter remains ordinary text.
+            if c == "$", let match = parseInlineMath(text, startAt: i, opening: "$", closing: "$") {
+                flush()
+                spans.append(.math(match.source))
+                i = match.nextIndex
+                continue
+            }
+            if c == "\\", text[i...].hasPrefix("\\("),
+               let match = parseInlineMath(text, startAt: i, opening: "\\(", closing: "\\)") {
+                flush()
+                spans.append(.math(match.source))
+                i = match.nextIndex
+                continue
             }
             // Image ![alt](url)
             if c == "!", text.index(after: i) < text.endIndex, text[text.index(after: i)] == "[" {
@@ -267,6 +353,31 @@ enum MarkdownParser {
     private static let fileExtensions: Set<String> = [
         "pdf", "docx", "doc", "xls", "xlsx", "ppt", "pptx", "zip", "rar", "7z", "tar", "gz"
     ]
+
+    private struct MathMatch { let source: String; let nextIndex: String.Index }
+
+    private static func parseInlineMath(
+        _ text: String,
+        startAt: String.Index,
+        opening: String,
+        closing: String
+    ) -> MathMatch? {
+        guard let innerStart = text.index(startAt, offsetBy: opening.count, limitedBy: text.endIndex),
+              innerStart < text.endIndex else { return nil }
+        var cursor = innerStart
+        while cursor < text.endIndex {
+            if text[cursor...].hasPrefix(closing), cursor > innerStart {
+                let source = String(text[innerStart..<cursor])
+                guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+                return MathMatch(
+                    source: source,
+                    nextIndex: text.index(cursor, offsetBy: closing.count)
+                )
+            }
+            cursor = text.index(after: cursor)
+        }
+        return nil
+    }
 
     private struct LinkMatch { let span: InlineSpan; let nextIndex: String.Index }
 

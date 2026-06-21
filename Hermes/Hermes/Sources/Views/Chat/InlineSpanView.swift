@@ -43,6 +43,12 @@ enum InlineSpanBuilder {
             a.font = .system(.body, design: .monospaced)
             a.backgroundColor = .secondary.opacity(0.15)
             return a
+        case .math(let s):
+            // Math-containing paragraphs are normally rendered by MathParagraphView.
+            // Keep a readable fallback for accessibility/failed web rendering.
+            var a = AttributedString(s)
+            a.font = .system(.body, design: .serif)
+            return a
         case .link(let label, let url):
             var a = AttributedString(label)
             if let u = URL(string: url) {

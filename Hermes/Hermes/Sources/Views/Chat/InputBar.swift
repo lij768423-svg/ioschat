@@ -142,7 +142,16 @@ struct InputBar: View {
     }
 
     private var sendDisabled: Bool {
-        isCommittingSend || (!isStreaming && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty)
+        // While composing, SwiftUI's `text` binding stays empty even though the IME
+        // is showing marked text (e.g. a half-typed Pinyin candidate). Disabling on
+        // empty `text` then makes the button dead exactly when the user wants to send.
+        // So: once focused, always allow the tap — actionTapped() flushes the marked
+        // text via resignFirstResponder and re-checks; a genuinely empty field just
+        // dismisses the keyboard and sends nothing.
+        if isCommittingSend { return true }
+        if isStreaming { return false }
+        if focused { return false }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty
     }
 
     private var sendButtonBackground: Color {
@@ -159,16 +168,21 @@ struct InputBar: View {
             return
         }
         isCommittingSend = true
-        // Synchronously resign the first responder. Unlike toggling @FocusState
-        // (which defers the resign to a later SwiftUI update), sendAction forces
-        // the IME to commit any marked/composing text right now, so a half-typed
-        // Pinyin candidate is flushed into the binding before we read it.
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        // SwiftUI's binding deliberately excludes marked/composing text. Read the
+        // UIKit input control's full visible range first so sending "你好小宝宝"
+        // cannot degrade to the already-committed prefix "你好".
+        let responder = activeTextResponder()
+        let visibleText = responder.flatMap(visibleText(in:))
+        if let input = responder as? UITextInput {
+            input.unmarkText()
+        }
+        responder?.resignFirstResponder()
         focused = false
-        // The committed text reaches the binding on the next runloop turn; system
-        // dictation may take a touch longer to hand off its final transcription.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // One runloop turn lets UIKit finish the resign animation. The payload itself
+        // comes from the synchronous visible-text snapshot above, not the delayed binding.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            let snapshot = visibleText?.isEmpty == false ? visibleText! : text
+            let trimmed = snapshot.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty || !attachments.isEmpty {
                 onSend(trimmed, attachments)
                 text = ""
@@ -177,6 +191,37 @@ struct InputBar: View {
             }
             isCommittingSend = false
         }
+    }
+
+    /// Finds the actual UIKit editor used by SwiftUI's TextField.
+    private func activeTextResponder() -> UIView? {
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+        for window in windows where !window.isHidden {
+            if let responder = firstResponder(in: window) { return responder }
+        }
+        return nil
+    }
+
+    private func firstResponder(in view: UIView) -> UIView? {
+        if view.isFirstResponder { return view }
+        for subview in view.subviews {
+            if let responder = firstResponder(in: subview) { return responder }
+        }
+        return nil
+    }
+
+    /// `UITextInput.text(in:)` includes the marked candidate that SwiftUI has not
+    /// committed to its Binding yet.
+    private func visibleText(in responder: UIView) -> String? {
+        guard let input = responder as? UITextInput,
+              let range = input.textRange(
+                from: input.beginningOfDocument,
+                to: input.endOfDocument
+              )
+        else { return nil }
+        return input.text(in: range)
     }
 
     @MainActor

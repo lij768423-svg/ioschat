@@ -31,28 +31,58 @@
 - `Theme.swift`：暖琥珀保留为品牌色，用户气泡独立使用深蓝。
 - 已使用真机 `jiji的iPhone`（iPhone 17 Pro Max，iOS 27 beta）构建、安装和启动成功；不要占用 Claude 正在使用的模拟器。
 
+### 2026-06-21 最新完成：输入法与公式渲染
+
+- **中文输入法吞字已修复**：`InputBar.actionTapped()` 不再等待 SwiftUI `Binding` 提交 marked text；发送瞬间遍历当前窗口找到真实 UIKit first responder，通过 `UITextInput.text(in:)` 读取屏幕上肉眼可见的完整文本，再 `unmarkText()`、失焦并发送。已针对“你好小宝宝”末尾候选词被吞的问题修正。
+- **Markdown LaTeX 已完成并在真机验收正常**：
+  - `InlineSpan` 新增 `.math(String)`；`Block` 新增 `.mathBlock(String)`。
+  - `MarkdownParser` 支持 `$...$`、`\\(...\\)`、`$$...$$`、`\\[...\\]`。
+  - 对 `hermes-agent` 无视定界符的情况，增加高置信度裸公式行识别；只识别无 CJK 且数学信号足够强的独立行，避免把普通中文误判成公式。
+  - `MarkdownView` 继续原生渲染标题、列表、代码等内容，只把公式段落交给透明 `WKWebView + MathJax` 排版。
+  - `RequestBuilder` 在 Markdown/LaTeX 开启时提示模型使用标准 `$`/`$$` 定界符。
+  - `MarkdownParserTests` 新增行内公式、块公式、裸公式与中文误判保护测试；已在真机定向测试通过。
+- MathJax 当前从 `cdn.jsdelivr.net` 加载；用户已确认真机显示正常。若未来离线或网络环境出现空白公式，再把 MathJax JS 资源内置到 App，不要先推翻 AST 方案。
+
 ### 重设计下一步
 
-1. 在真机抽屉里选回有图片的“你好”会话，重新截图，与视觉真值做同状态 Design QA。
-2. 修完 QA 中的 P0/P1/P2，再写项目根目录 `design-qa.md`，`final result` 必须为 `passed`。
-3. 第二轮处理设置页：放弃放大的系统 `Form` 观感，改为紧凑分区、清晰字段层级和克制玻璃导航；不得在聊天页 QA 前抢跑。
-4. 后续覆盖抽屉、附件菜单、图片预览、模型选择与设置页关键状态。
+1. **立即开始设置页重设计**：放弃放大的系统 `Form` 观感，改为紧凑分区、清晰字段层级和克制玻璃导航；保留所有配置能力与即时持久化。
+2. 设置页优先顺序：API/模型与连接状态 → 回复模式 → 生成参数 → 对话显示/记忆 → 诊断/数据/关于。
+3. 每轮都在 `jiji的iPhone` 真机构建安装并截图；不要占用 Claude 的模拟器。
+4. 设置页完成后补齐聊天页、抽屉、附件菜单、图片预览、模型选择的 `design-qa.md`；修完 P0/P1/P2 后 `final result` 才能写 `passed`。
 
 ## 工具链 & 验证
 
 ```bash
 cd /Users/lijunjie/ioschat/Hermes
-xcodebuild -scheme Hermes -project Hermes.xcodeproj \
-  -destination 'platform=iOS Simulator,name=iPhone 17' build test
+xcodebuild -quiet -project Hermes.xcodeproj -scheme Hermes \
+  -configuration Debug \
+  -destination 'id=00008150-00185D1A0190C01C' \
+  -derivedDataPath build/DerivedData build
+
+xcrun devicectl device install app \
+  --device A658A894-C052-50A5-8728-D6B54DC1FE49 \
+  build/DerivedData/Build/Products/Debug-iphoneos/Hermes.app
+
+xcrun devicectl device process launch \
+  --device A658A894-C052-50A5-8728-D6B54DC1FE49 \
+  app.lijunjie.hermes
 ```
-Xcode 26.5；scheme `Hermes`；iPhone 17 模拟器（已启动）。当前 **58 个测试全绿**。
+真机 UDID：`00008150-00185D1A0190C01C`；CoreDevice ID：`A658A894-C052-50A5-8728-D6B54DC1FE49`。
+
+真机跑测试时 test target 的旧 Team ID 会报签名错误，命令额外加：
+
+```bash
+DEVELOPMENT_TEAM=SFVXY3CM63 -allowProvisioningUpdates
+```
+
+真机截图：Xcode 按 `Shift + Command + 2` → Devices → `jiji的iPhone` → **Take Screenshot**，文件自动保存到桌面。不要使用 `idevicescreenshot`（iOS 27 已不提供旧 screenshotr service）。
 
 ## ⚠️ 关键：新增文件必须手动登记进 pbxproj
 
 `Hermes.xcodeproj/project.pbxproj` **不是** file-system-synchronized（objectVersion 77 经典格式）。
 新建任何 `.swift` 后，必须往 pbxproj 注入 4 处：PBXBuildFile、PBXFileReference、所属 PBXGroup children、对应 target 的 Sources build phase。
 
-用过的注入脚本模式（ID 约定：`AA01DA7E00010000000000XX`，**下一个可用序号是 22**，测试 target 用过到 11）：
+用过的注入脚本模式（ID 约定：`AA01DA7E00010000000000XX`，**app target 下一个可用序号是 44，test target 下一个是 14**）：
 
 ```python
 # 见历史：在 "/* Begin PBXBuildFile section */\n" 和 "/* Begin PBXFileReference section */\n" 后插入；
@@ -110,6 +140,7 @@ Xcode 26.5；scheme `Hermes`；iPhone 17 模拟器（已启动）。当前 **58 
 preferences→PersistenceStore+Keychain（已）/ SSE→URLSession.bytes（已）/ HDS 抽屉→自定义 SideDrawer（已）/ photoAccessHelper·cameraPicker→PHPicker·UIImagePickerController / notificationManager→UNUserNotificationCenter / backgroundTaskManager→beginBackgroundTask / 剪贴板→UIPasteboard（已用）/ openLink→UIApplication.open / 存相册→PHPhotoLibrary。
 
 ## 续作第一步
-1. 核心 Phase 0–9 已完成；下一步是更细的真机交互验收和发布前收尾。
-2. 新增 Swift 文件继续手动登记 `pbxproj`；app target 已用至 39，test target 已用至 13。
-3. 当前模拟器基线：`build test` 68 绿；相机版暂未覆盖真机安装。
+1. 先阅读“当前最高优先级”和“输入法与公式渲染”两节，不要重写已经验收的公式 AST。
+2. 下一步直接重做 `SettingsView.swift`，但不得删除任何现有设置项、Keychain 行为或即时保存逻辑。
+3. 新增 Swift 文件必须手动登记 `pbxproj`；优先在现有设置组件内重构，减少工程文件风险。
+4. 每次交付前真机构建、覆盖安装、打开目标页面截图；公式与中文输入发送是回归必测项。

@@ -12,6 +12,7 @@ struct MessageList: View {
     var onSuggestion: (String) -> Void = { _ in }
 
     @State private var stickToBottom = true
+    @State private var showScrollButton = false
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -41,14 +42,28 @@ struct MessageList: View {
                 .padding(.bottom, 8)
             }
             .scrollDismissesKeyboard(.interactively)
-            .onScrollGeometryChange(for: Bool.self) { geo in
-                // True when the viewport is within 80pt of the content bottom.
-                let distanceFromBottom = geo.contentSize.height
-                    - (geo.contentOffset.y + geo.containerSize.height)
-                return distanceFromBottom < 80
-            } action: { _, nearBottom in
-                // Only auto-follow the stream while the user is parked at the bottom.
-                stickToBottom = nearBottom
+            .onScrollGeometryChange(for: CGFloat.self) { geo in
+                // Raw distance in points from the viewport bottom to the content
+                // bottom. Clamp negatives (rubber-band overscroll) to 0.
+                max(0, geo.contentSize.height - (geo.contentOffset.y + geo.containerSize.height))
+            } action: { _, distance in
+                // Auto-follow the stream only while parked near the tail.
+                stickToBottom = distance < 80
+                // Hysteresis: the button appears only after the user scrolls up
+                // well clear of the tail (>240pt) and hides once they're back
+                // within 80pt. The dead band between the two thresholds stops the
+                // flapping that made it blink in/out near the bottom.
+                let shouldShow: Bool
+                if distance > 240 {
+                    shouldShow = !messages.isEmpty
+                } else if distance < 80 {
+                    shouldShow = false
+                } else {
+                    shouldShow = showScrollButton   // inside dead band: keep as-is
+                }
+                if shouldShow != showScrollButton {
+                    withAnimation(.easeInOut(duration: 0.18)) { showScrollButton = shouldShow }
+                }
             }
             .onChange(of: messages.count) { _, _ in
                 guard isStreaming, stickToBottom else { return }
@@ -63,6 +78,28 @@ struct MessageList: View {
                     withAnimation(.easeOut(duration: 0.15)) {
                         proxy.scrollTo("__bottom__", anchor: .bottom)
                     }
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if showScrollButton {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            proxy.scrollTo("__bottom__", anchor: .bottom)
+                        }
+                        stickToBottom = true
+                        withAnimation(.easeInOut(duration: 0.18)) { showScrollButton = false }
+                    } label: {
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 38, height: 38)
+                            .background(.regularMaterial, in: Circle())
+                            .overlay(Circle().stroke(Color.primary.opacity(0.08), lineWidth: 0.7))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.bottom, 10)
+                    .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                    .accessibilityLabel("回到底部")
                 }
             }
         }
