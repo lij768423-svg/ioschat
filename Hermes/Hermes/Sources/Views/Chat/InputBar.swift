@@ -1,0 +1,249 @@
+import SwiftUI
+import PhotosUI
+import UIKit
+import UniformTypeIdentifiers
+
+/// Bottom input bar with multi-line text field + send/stop toggle.
+struct InputBar: View {
+    @Binding var text: String
+    @Binding var attachments: [Attachment]
+    let isStreaming: Bool
+    let onSend: (String, [Attachment]) -> Void
+    let onCancel: () -> Void
+
+    @FocusState private var focused: Bool
+    @State private var pickerItems: [PhotosPickerItem] = []
+    @State private var attachmentError: String?
+    @State private var showFileImporter = false
+    @State private var showPhotoPicker = false
+    @State private var isCommittingSend = false
+    @State private var showCamera = false
+
+    var body: some View {
+        VStack(spacing: 6) {
+            if !attachments.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(attachments) { item in
+                            ZStack(alignment: .topTrailing) {
+                                if item.type == .image, let data = Data(base64Encoded: item.base64), let image = UIImage(data: data) {
+                                    Image(uiImage: image).resizable().scaledToFill()
+                                        .frame(width: 58, height: 58).clipShape(RoundedRectangle(cornerRadius: 10))
+                                } else {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "doc.text")
+                                            .font(.system(size: 16, weight: .medium))
+                                            .foregroundStyle(.secondary)
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(item.fileName)
+                                                .font(.caption2.weight(.medium))
+                                                .lineLimit(1)
+                                            if item.lineCount > 0 {
+                                                Text("\(item.lineCount) 行")
+                                                    .font(.system(size: 10))
+                                                    .foregroundStyle(.tertiary)
+                                            }
+                                        }
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .frame(width: 150, height: 58, alignment: .leading)
+                                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+                                }
+                                Button { attachments.removeAll { $0.id == item.id } } label: {
+                                    Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette)
+                                        .foregroundStyle(.white, .black.opacity(0.65))
+                                }
+                                .offset(x: 5, y: -5)
+                            }
+                        }
+                    }.padding(.horizontal, 4)
+                }
+            }
+            HStack(alignment: .center, spacing: 9) {
+                Menu {
+                    Button { showPhotoPicker = true } label: {
+                        Label("照片图库", systemImage: "photo")
+                    }
+                    .disabled(isStreaming || attachments.count >= 4)
+
+                    Button { showCamera = true } label: {
+                        Label("拍照", systemImage: "camera")
+                    }
+                    .disabled(isStreaming || attachments.count >= 4 || !UIImagePickerController.isSourceTypeAvailable(.camera))
+
+                    Button { showFileImporter = true } label: {
+                        Label("文件", systemImage: "doc")
+                    }
+                    .disabled(isStreaming)
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 18, weight: .semibold))
+                        .frame(width: 42, height: 42)
+                        .contentShape(Circle())
+                }
+                .foregroundStyle(.primary)
+                .hermesGlassInteractive()
+                .clipShape(Circle())
+                .accessibilityLabel("添加附件")
+
+                HStack(alignment: .center, spacing: 6) {
+                    TextField("说点什么…", text: $text, axis: .vertical)
+                        .lineLimit(1...5)
+                        .focused($focused)
+                        .padding(.leading, 10)
+                        .padding(.vertical, 8)
+                        .frame(minHeight: 42)
+
+                    Button(action: actionTapped) {
+                        Group {
+                            if isCommittingSend {
+                                ProgressView()
+                            } else {
+                                Image(systemName: isStreaming ? "stop.fill" : "arrow.up")
+                                    .font(.system(size: 16, weight: .bold))
+                            }
+                        }
+                        .frame(width: 36, height: 36)
+                        .background(sendButtonBackground, in: Circle())
+                        .foregroundStyle(sendButtonForeground)
+                        .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(sendDisabled)
+                    .accessibilityLabel(isStreaming ? "停止生成" : "发送")
+                }
+                .padding(4)
+                .hermesGlassBar()
+                .clipShape(Capsule())
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 6)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
+        .onChange(of: pickerItems) { _, items in Task { await importImages(items) } }
+        .photosPicker(
+            isPresented: $showPhotoPicker,
+            selection: $pickerItems,
+            maxSelectionCount: max(0, 4 - attachments.count),
+            matching: .images
+        )
+        .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.plainText, .json, .sourceCode]) { result in
+            importFile(result)
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            CameraPicker { image in
+                do { try addImage(image) } catch { attachmentError = error.localizedDescription }
+            }.ignoresSafeArea()
+        }
+        .alert("无法添加图片", isPresented: Binding(get: { attachmentError != nil }, set: { if !$0 { attachmentError = nil } })) {
+            Button("好") { attachmentError = nil }
+        } message: { Text(attachmentError ?? "") }
+    }
+
+    private var sendDisabled: Bool {
+        isCommittingSend || (!isStreaming && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty)
+    }
+
+    private var sendButtonBackground: Color {
+        sendDisabled ? Color.secondary.opacity(0.12) : HermesTheme.system.palette.userBubble
+    }
+
+    private var sendButtonForeground: Color {
+        sendDisabled ? .secondary : HermesTheme.system.palette.onUserBubble
+    }
+
+    private func actionTapped() {
+        if isStreaming {
+            onCancel()
+            return
+        }
+        isCommittingSend = true
+        // Synchronously resign the first responder. Unlike toggling @FocusState
+        // (which defers the resign to a later SwiftUI update), sendAction forces
+        // the IME to commit any marked/composing text right now, so a half-typed
+        // Pinyin candidate is flushed into the binding before we read it.
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        focused = false
+        // The committed text reaches the binding on the next runloop turn; system
+        // dictation may take a touch longer to hand off its final transcription.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty || !attachments.isEmpty {
+                onSend(trimmed, attachments)
+                text = ""
+                attachments = []
+                pickerItems = []
+            }
+            isCommittingSend = false
+        }
+    }
+
+    @MainActor
+    private func importImages(_ items: [PhotosPickerItem]) async {
+        for item in items.prefix(4 - attachments.count) {
+            do {
+                guard let data = try await item.loadTransferable(type: Data.self) else { continue }
+                guard let image = UIImage(data: data) else { throw ImportError.invalid }
+                try addImage(image)
+            } catch {
+                attachmentError = error.localizedDescription
+            }
+        }
+    }
+
+    private func addImage(_ image: UIImage) throws {
+        let resized = image.resizedToFit(maxDimension: 2_048)
+        guard let uploadData = resized.jpegData(compressionQuality: 0.82) else { throw ImportError.invalid }
+        guard uploadData.count <= 8 * 1024 * 1024 else { throw ImportError.tooLarge }
+        attachments.append(Attachment(
+            type: .image,
+            fileName: "image-\(attachments.count + 1).jpg",
+            mimeType: "image/jpeg",
+            base64: uploadData.base64EncodedString(),
+            sizeBytes: uploadData.count,
+            width: Int(resized.size.width),
+            height: Int(resized.size.height)
+        ))
+    }
+
+    private enum ImportError: LocalizedError {
+        case tooLarge, invalid
+        var errorDescription: String? { self == .tooLarge ? "单张图片不能超过 8 MB。" : "图片格式无法读取。" }
+    }
+
+    private func importFile(_ result: Result<URL, Error>) {
+        do {
+            let url = try result.get()
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            let data = try Data(contentsOf: url)
+            guard data.count <= 1 * 1024 * 1024 else { throw FileImportError.tooLarge }
+            guard let text = String(data: data, encoding: .utf8) else { throw FileImportError.binary }
+            attachments.append(Attachment(
+                type: .file,
+                uri: url.absoluteString,
+                fileName: url.lastPathComponent,
+                mimeType: "text/plain",
+                textContent: text,
+                sizeBytes: data.count,
+                lineCount: text.components(separatedBy: .newlines).count
+            ))
+        } catch { attachmentError = error.localizedDescription }
+    }
+
+    private enum FileImportError: LocalizedError {
+        case tooLarge, binary
+        var errorDescription: String? { self == .tooLarge ? "文本文件不能超过 1 MB。" : "只支持 UTF-8 文本文件。" }
+    }
+}
+
+private extension UIImage {
+    func resizedToFit(maxDimension: CGFloat) -> UIImage {
+        let largest = max(size.width, size.height)
+        guard largest > maxDimension else { return self }
+        let scale = maxDimension / largest
+        let target = CGSize(width: size.width * scale, height: size.height * scale)
+        return UIGraphicsImageRenderer(size: target).image { _ in draw(in: CGRect(origin: .zero, size: target)) }
+    }
+}

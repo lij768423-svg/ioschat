@@ -1,0 +1,21 @@
+# Xcode build output
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+
+# Xcode / SwiftPM
+.swiftpm/
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+
+# macOS
+.DS_Store
+
+# Secrets / local config
+*.xcconfig.local
+secrets/
+
+# Misc
+*.log
