@@ -18,34 +18,28 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 20) {
-                    apiSection
-                    replyModeSection
-                    generationSection
-                    conversationSection
-                    memorySection
-                    diagnosticsSection
-                    appearanceSection
-                    dataSection
-                    aboutSection
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 4)
-                .padding(.bottom, 40)
-            }
-            .background(Color(.systemBackground))
-            .navigationTitle("设置")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") {
-                        saveAPISettings()
-                        dismiss()
+            ZStack {
+                Color.black.ignoresSafeArea()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        header
+                        apiSection
+                        replyModeSection
+                        generationSection
+                        conversationSection
+                        memorySection
+                        diagnosticsSection
+                        appearanceSection
+                        dataSection
+                        aboutSection
                     }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 18)
+                    .padding(.top, 20)
+                    .padding(.bottom, 44)
                 }
+                .scrollIndicators(.hidden)
             }
+            .toolbar(.hidden, for: .navigationBar)
             .confirmationDialog("清空所有会话？", isPresented: $showClearConfirm) {
                 Button("清空", role: .destructive) { Task { await clearAll() } }
                 Button("取消", role: .cancel) {}
@@ -65,135 +59,250 @@ struct SettingsView: View {
         .onDisappear { persistAll() }
     }
 
+    private var header: some View {
+        HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("设置")
+                    .font(.largeTitle.weight(.bold))
+                    .foregroundStyle(.white)
+                Text("连接、模型与对话偏好")
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.42))
+            }
+            Spacer(minLength: 12)
+            Button {
+                saveAPISettings()
+                dismiss()
+            } label: {
+                Text("完成")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .padding(.horizontal, 15)
+                    .frame(height: 44)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(Color.white.opacity(0.095))
+                    )
+                    .background(.ultraThinMaterial, in: Capsule(style: .continuous))
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .stroke(Color.white.opacity(0.09), lineWidth: 0.7)
+                    )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("完成")
+        }
+        .padding(.top, 2)
+        .padding(.bottom, 2)
+    }
+
     private var apiSection: some View {
-        SettingsCard("API") {
-            SettingTextFieldRow(
-                label: "Base URL",
-                placeholder: "http://localhost:11434/v1",
-                text: $draftBaseURL,
-                keyboardType: .URL
-            )
-            Divider()
-            SettingTextFieldRow(
-                label: "API Key",
-                placeholder: "sk-…",
-                text: $draftApiKey,
-                isSecure: true
-            )
-            Divider()
-            SettingTextFieldRow(
-                label: "Model",
-                placeholder: "llama3.2",
-                text: $draftModel,
-                keyboardType: .asciiCapable
-            )
-            Divider()
-            cardButton("从服务获取模型", systemImage: "square.stack.3d.up") {
-                showModelSelector = true
+        SettingsCard("API / MODEL", footer: "API Key 只保存在 Keychain；Base URL 与 Model 保存到本地配置。") {
+            VStack(alignment: .leading, spacing: 12) {
+                connectionHeader
+                SettingsDivider()
+                SettingTextFieldRow(
+                    label: "Base URL",
+                    placeholder: "http://localhost:11434/v1",
+                    text: $draftBaseURL,
+                    keyboardType: .URL
+                )
+                SettingsDivider()
+                SettingTextFieldRow(
+                    label: "API Key",
+                    placeholder: "sk-…",
+                    text: $draftApiKey,
+                    isSecure: true
+                )
+                SettingsDivider()
+                SettingTextFieldRow(
+                    label: "Model",
+                    placeholder: "llama3.2",
+                    text: $draftModel,
+                    keyboardType: .asciiCapable
+                )
+                actionStrip
             }
-            .disabled(draftBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-            Divider()
-            cardButton("测试连接", systemImage: "network", trailing: isTestingConnection ? AnyView(ProgressView()) : nil) {
-                Task { await testConnection() }
-            }
-            .disabled(isTestingConnection)
-
-            if let connectionResult {
-                Divider()
-                Text(connectionResult)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 10)
-            }
-            Divider()
-            cardButton("保存 API 设置", systemImage: "checkmark.circle") { saveAPISettings() }
         }
     }
 
-    private func cardButton(
-        _ title: String,
-        systemImage: String,
-        trailing: AnyView? = nil,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: systemImage)
-                    .font(.body)
-                    .frame(width: 24)
-                Text(title)
-                Spacer()
-                if let trailing { trailing }
+    private var connectionHeader: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "network")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.86))
+                .frame(width: 38, height: 38)
+                .background(Circle().fill(Color.white.opacity(0.08)))
+                .overlay(Circle().stroke(Color.white.opacity(0.08), lineWidth: 0.7))
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("连接面板")
+                    .font(.headline.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.94))
+                Text(draftModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "尚未选择模型" : draftModel)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.42))
+                    .lineLimit(1)
             }
-            .foregroundStyle(.primary)
-            .padding(.vertical, 11)
-            .contentShape(Rectangle())
+            Spacer()
+            connectionPill
+        }
+        .padding(.vertical, 3)
+    }
+
+    private var connectionPill: some View {
+        HStack(spacing: 5) {
+            if isTestingConnection {
+                ProgressView()
+                    .controlSize(.mini)
+                    .tint(.white.opacity(0.75))
+            } else {
+                Circle()
+                    .fill(connectionResult?.hasPrefix("连接成功") == true ? Color.green.opacity(0.82) : Color.white.opacity(0.32))
+                    .frame(width: 6, height: 6)
+            }
+            Text(connectionPillText)
+                .font(.caption2.weight(.semibold))
+                .lineLimit(1)
+        }
+        .foregroundStyle(.white.opacity(0.7))
+        .padding(.horizontal, 9)
+        .frame(height: 26)
+        .background(Capsule(style: .continuous).fill(Color.white.opacity(0.07)))
+        .overlay(Capsule(style: .continuous).stroke(Color.white.opacity(0.06), lineWidth: 0.6))
+    }
+
+    private var connectionPillText: String {
+        if isTestingConnection { return "测试中" }
+        guard let connectionResult else { return "未测试" }
+        return connectionResult.hasPrefix("连接成功") ? "已连接" : "失败"
+    }
+
+    private var actionStrip: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let connectionResult {
+                Text(connectionResult)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(connectionResult.hasPrefix("连接成功") ? 0.68 : 0.56))
+                    .lineLimit(2)
+                    .padding(.top, 2)
+            }
+            HStack(spacing: 8) {
+                actionPill("模型", systemImage: "square.stack.3d.up") {
+                    showModelSelector = true
+                }
+                .disabled(draftBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityLabel("从服务获取模型")
+
+                actionPill("测试", systemImage: "globe") {
+                    Task { await testConnection() }
+                }
+                .disabled(isTestingConnection)
+                .accessibilityLabel("测试连接")
+
+                actionPill("保存", systemImage: "checkmark") {
+                    saveAPISettings()
+                }
+                .accessibilityLabel("保存 API 设置")
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    private func actionPill(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.86))
+                .labelStyle(.titleAndIcon)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+                .frame(height: 36)
+                .background(Capsule(style: .continuous).fill(Color.white.opacity(0.08)))
+                .overlay(Capsule(style: .continuous).stroke(Color.white.opacity(0.07), lineWidth: 0.6))
         }
         .buttonStyle(.plain)
+        .opacity(title == "模型" && draftBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.38 : 1)
     }
 
     private var replyModeSection: some View {
         SettingsCard("回复模式") {
-            Picker("模式", selection: binding(\.mode)) {
-                ForEach(ReplyMode.allCases) { mode in
-                    VStack(alignment: .leading) {
-                        Text(mode.label)
-                        Text(mode.subtitle).font(.caption).foregroundStyle(.secondary)
+            SettingRow("模式") {
+                Picker("模式", selection: binding(\.mode)) {
+                    ForEach(ReplyMode.allCases) { mode in
+                        Text(mode.label).tag(mode.rawValue)
                     }
-                    .tag(mode.rawValue)
                 }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .tint(.white.opacity(0.68))
             }
-            .pickerStyle(.navigationLink)
-            .padding(.vertical, 4)
-            Divider()
-            VStack(alignment: .leading, spacing: 6) {
-                Text("自定义系统提示词").font(.subheadline).foregroundStyle(.secondary)
+            SettingsDivider()
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("自定义系统提示词")
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.86))
+                    Spacer()
+                    Text(currentReplyModeSubtitle)
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.36))
+                }
                 TextField("可选", text: binding(\.customSystemPrompt), axis: .vertical)
                     .lineLimit(3...8)
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.9))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.055)))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.06), lineWidth: 0.6))
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 10)
+            .padding(.vertical, 9)
         }
     }
 
     private var generationSection: some View {
         SettingsCard("生成参数") {
             parameterSlider("Temperature", value: binding(\.temperature), range: 0...2)
-            Divider()
+            SettingsDivider()
             parameterSlider("Top P", value: binding(\.topP), range: 0...1)
-            Divider()
+            SettingsDivider()
             Stepper(value: binding(\.maxOutputTokens), in: 0...32_768, step: 256) {
                 LabeledContent("最大输出", value: config.maxOutputTokens == 0 ? "由模型决定" : "\(config.maxOutputTokens) tokens")
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.86))
             }
-            .padding(.vertical, 8)
+            .tint(.white.opacity(0.72))
+            .padding(.vertical, 9)
         }
     }
 
     private var conversationSection: some View {
         SettingsCard("对话与显示") {
-            Toggle("流式输出", isOn: binding(\.enableStream)).padding(.vertical, 8)
-            Divider()
-            Toggle("渲染 Markdown", isOn: binding(\.renderMarkdown)).padding(.vertical, 8)
-            Divider()
-            Toggle("识别 LaTeX", isOn: binding(\.recognizeLatex)).padding(.vertical, 8)
-            Divider()
-            Toggle("自动联网", isOn: binding(\.autoWebSearch)).padding(.vertical, 8)
-            Divider()
+            SettingToggleRow(label: "流式输出", isOn: binding(\.enableStream))
+            SettingsDivider()
+            SettingToggleRow(label: "渲染 Markdown", isOn: binding(\.renderMarkdown))
+            SettingsDivider()
+            SettingToggleRow(label: "识别 LaTeX", isOn: binding(\.recognizeLatex))
+            SettingsDivider()
+            SettingToggleRow(label: "自动联网", isOn: binding(\.autoWebSearch))
+            SettingsDivider()
             Stepper(value: binding(\.maxToolRounds), in: 1...50) {
                 LabeledContent("工具调用上限", value: "\(config.maxToolRounds) 轮")
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.86))
             }
-            .padding(.vertical, 8)
+            .tint(.white.opacity(0.72))
+            .padding(.vertical, 9)
         }
     }
 
     private var memorySection: some View {
         SettingsCard("记忆与知识") {
             expandableField("用户画像", text: binding(\.userProfile))
-            Divider()
+            SettingsDivider()
             expandableField("长期记忆", text: binding(\.longTermMemory))
-            Divider()
+            SettingsDivider()
             expandableField("用户笔记", text: binding(\.notes))
         }
     }
@@ -201,30 +310,25 @@ struct SettingsView: View {
     private var diagnosticsSection: some View {
         SettingsCard("诊断与超时") {
             timeoutStepper("连接超时", keyPath: \.connectTimeoutMs, range: 5...120)
-            Divider()
+            SettingsDivider()
             timeoutStepper("首包超时", keyPath: \.firstDataTimeoutMs, range: 5...300)
-            Divider()
+            SettingsDivider()
             timeoutStepper("流式空闲超时", keyPath: \.streamIdleTimeoutMs, range: 15...600)
         }
     }
 
     private var appearanceSection: some View {
         SettingsCard("外观") {
-            HStack {
-                Text("主题").font(.body)
-                Spacer()
+            SettingRow("主题") {
                 Picker("主题", selection: themeColorBinding) {
                     ForEach(ColorMode.allCases, id: \.self) { Text(modeLabel($0)).tag($0) }
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
-                .tint(.secondary)
+                .tint(.white.opacity(0.68))
             }
-            .padding(.vertical, 6)
-            Divider()
-            HStack {
-                Text("字号").font(.body)
-                Spacer()
+            SettingsDivider()
+            SettingRow("字号") {
                 Picker("字号", selection: fontScaleBinding) {
                     Text("小").tag(0.90)
                     Text("标准").tag(1.00)
@@ -233,9 +337,8 @@ struct SettingsView: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
-                .tint(.secondary)
+                .tint(.white.opacity(0.68))
             }
-            .padding(.vertical, 6)
         }
     }
 
@@ -243,39 +346,59 @@ struct SettingsView: View {
         SettingsCard("数据") {
             Button(role: .destructive) { showClearConfirm = true } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: "trash").frame(width: 24)
+                    Image(systemName: "trash")
+                        .frame(width: 24)
                     Text("清空所有会话")
                     Spacer()
                 }
-                .padding(.vertical, 11)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.red.opacity(0.88))
+                .padding(.vertical, 9)
                 .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
         }
     }
 
     private var aboutSection: some View {
         SettingsCard("关于") {
-            LabeledContent("版本", value: "0.1.0").padding(.vertical, 8)
-            Divider()
-            LabeledContent("配置格式", value: "v\(PersistedAppConfig.currentSchemaVersion)").padding(.vertical, 8)
+            SettingRow("版本") {
+                Text("0.1.0")
+            }
+            SettingsDivider()
+            SettingRow("配置格式") {
+                Text("v\(PersistedAppConfig.currentSchemaVersion)")
+            }
         }
     }
 
     private func parameterSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 7) {
             LabeledContent(title, value: value.wrappedValue.formatted(.number.precision(.fractionLength(2))))
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.86))
             Slider(value: value, in: range, step: 0.05)
+                .tint(.white.opacity(0.72))
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 9)
     }
 
     private func expandableField(_ title: String, text: Binding<String>) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.subheadline).foregroundStyle(.secondary)
-            TextField("可选", text: text, axis: .vertical).lineLimit(2...6)
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title)
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.86))
+            TextField("可选", text: text, axis: .vertical)
+                .lineLimit(2...6)
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.9))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.055)))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.06), lineWidth: 0.6))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 10)
+        .padding(.vertical, 9)
     }
 
     private func timeoutStepper(
@@ -289,8 +412,11 @@ struct SettingsView: View {
         )
         return Stepper(value: seconds, in: range, step: 5) {
             LabeledContent(title, value: "\(seconds.wrappedValue) 秒")
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.86))
         }
-        .padding(.vertical, 8)
+        .tint(.white.opacity(0.72))
+        .padding(.vertical, 9)
     }
 
     private func binding<Value>(_ keyPath: ReferenceWritableKeyPath<AppConfig, Value>) -> Binding<Value> {
@@ -309,6 +435,10 @@ struct SettingsView: View {
             config.fontScale = $0
             themeStore.update(fontScale: $0)
         })
+    }
+
+    private var currentReplyModeSubtitle: String {
+        ReplyMode(rawValue: config.mode)?.subtitle ?? "自定义"
     }
 
     private var normalizedKey: String? {

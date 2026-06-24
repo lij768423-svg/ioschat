@@ -16,7 +16,7 @@ struct MessageList: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView {
+            ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     if messages.isEmpty {
                         EmptyState(onSuggestion: onSuggestion)
@@ -41,6 +41,7 @@ struct MessageList: View {
                 .padding(.top, 8)
                 .padding(.bottom, 8)
             }
+            .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
             .onScrollGeometryChange(for: CGFloat.self) { geo in
                 // Raw distance in points from the viewport bottom to the content
@@ -65,10 +66,23 @@ struct MessageList: View {
                     withAnimation(.easeInOut(duration: 0.18)) { showScrollButton = shouldShow }
                 }
             }
-            .onChange(of: messages.count) { _, _ in
-                guard isStreaming, stickToBottom else { return }
-                withAnimation(.easeOut(duration: 0.2)) {
-                    proxy.scrollTo("__bottom__", anchor: .bottom)
+            .onChange(of: messages.count) { oldCount, newCount in
+                if newCount > oldCount {
+                    // A local send appends the user turn and assistant stub while the
+                    // user may be reading older content. In that case, always jump to
+                    // the new turn and resume following the stream.
+                    stickToBottom = true
+                    withAnimation(.easeInOut(duration: 0.18)) { showScrollButton = false }
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        proxy.scrollTo("__bottom__", anchor: .bottom)
+                    }
+                    DispatchQueue.main.async {
+                        proxy.scrollTo("__bottom__", anchor: .bottom)
+                    }
+                } else if stickToBottom {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        proxy.scrollTo("__bottom__", anchor: .bottom)
+                    }
                 }
             }
             .onChange(of: messages.last?.content ?? "") { _, newValue in
@@ -76,6 +90,17 @@ struct MessageList: View {
                 // Throttle by only scrolling on chunk-end (\n) for very chatty streams
                 if newValue.hasSuffix("\n") || newValue.count % 16 == 0 {
                     withAnimation(.easeOut(duration: 0.15)) {
+                        proxy.scrollTo("__bottom__", anchor: .bottom)
+                    }
+                }
+            }
+            .onChange(of: isStreaming) { wasStreaming, streaming in
+                guard wasStreaming, !streaming, stickToBottom else { return }
+                // When streaming flips to completed, the final message footer/status
+                // can change the last bubble's height after the last text chunk. Wait
+                // one layout pass, then pin the viewport to the true bottom.
+                DispatchQueue.main.async {
+                    withAnimation(.easeOut(duration: 0.2)) {
                         proxy.scrollTo("__bottom__", anchor: .bottom)
                     }
                 }

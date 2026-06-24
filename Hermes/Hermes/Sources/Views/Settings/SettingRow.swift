@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// A titled settings section rendered as a compact rounded material card,
-/// replacing the system `Form` inset-grouped look. Rows are laid out by the caller;
-/// pass `.cardRow()` modifiers / `Divider()` between them as needed.
+/// A titled settings section rendered as a compact, low-contrast glass card.
+/// Rows are laid out by the caller; use `SettingsDivider()` between rows.
 struct SettingsCard<Content: View>: View {
     let title: String?
     let footer: String?
@@ -15,30 +14,45 @@ struct SettingsCard<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 8) {
             if let title {
                 Text(title)
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, 4)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.48))
+                    .textCase(.uppercase)
+                    .tracking(0.6)
+                    .padding(.leading, 2)
             }
             VStack(spacing: 0) {
                 content()
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 4)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(Color.white.opacity(0.065))
+            )
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .stroke(Color.white.opacity(0.075), lineWidth: 0.7)
             )
             if let footer {
                 Text(footer)
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .padding(.leading, 4)
+                    .foregroundStyle(.white.opacity(0.34))
+                    .padding(.horizontal, 2)
             }
         }
+    }
+}
+
+struct SettingsDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.065))
+            .frame(height: 0.7)
+            .padding(.leading, 0)
     }
 }
 
@@ -55,13 +69,14 @@ struct SettingRow<Content: View>: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(label)
-                .font(.body)
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.86))
             Spacer(minLength: 12)
             content()
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.white.opacity(0.58))
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 9)
     }
 }
 
@@ -72,12 +87,14 @@ struct SettingToggleRow: View {
     var body: some View {
         HStack {
             Text(label)
-                .font(.body)
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.86))
             Spacer()
             Toggle("", isOn: $isOn)
                 .labelsHidden()
+                .tint(.white.opacity(0.82))
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 9)
     }
 }
 
@@ -89,10 +106,10 @@ struct SettingTextFieldRow: View {
     var isSecure: Bool = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 7) {
             Text(label)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.white.opacity(0.42))
             Group {
                 if isSecure {
                     SecureField(placeholder, text: $text)
@@ -103,15 +120,20 @@ struct SettingTextFieldRow: View {
             }
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
+            .font(.subheadline)
+            .foregroundStyle(.white.opacity(0.92))
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.white.opacity(0.055))
+            )
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(Color.primary.opacity(0.08), lineWidth: 0.5)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Color.white.opacity(0.06), lineWidth: 0.6)
             )
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
     }
 }
